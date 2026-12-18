@@ -535,7 +535,7 @@ fn ser_de_adjacently_tagged_enum() {
 }
 
 #[test]
-#[ignore]
+#[ignore = "flattened enums are not supported yet, see #39"]
 fn ser_de_flattened_adjacently_tagged_enum() {
     #[derive(Serialize, Deserialize, Debug, Eq, PartialEq)]
     struct Message {
@@ -579,7 +579,7 @@ fn ser_de_field_vec_tuple() {
 }
 
 #[test]
-#[ignore]
+#[ignore = "flattened enums are not supported yet, see #39"]
 fn ser_de_flattened_enum() {
     #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
     struct KrpcMessage {
@@ -653,6 +653,7 @@ mod torrent_file {
         }
 
         #[derive(PartialEq, Debug, Serialize, Deserialize)]
+        #[allow(dead_code)]
         struct Node(String, i64);
 
         let torrent = Torrent {
@@ -703,6 +704,7 @@ mod torrent_file {
         }
 
         #[derive(PartialEq, Debug, Serialize, Deserialize)]
+        #[allow(dead_code)]
         struct Node(String, i64);
 
         // cspell:disable-next-line

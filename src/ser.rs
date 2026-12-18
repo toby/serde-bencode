@@ -37,7 +37,7 @@ impl AsRef<[u8]> for Serializer {
     }
 }
 
-impl<'a> ser::SerializeSeq for &'a mut Serializer {
+impl ser::SerializeSeq for &mut Serializer {
     type Ok = ();
     type Error = Error;
     fn serialize_element<T: ?Sized + ser::Serialize>(&mut self, value: &T) -> Result<()> {
@@ -49,7 +49,7 @@ impl<'a> ser::SerializeSeq for &'a mut Serializer {
     }
 }
 
-impl<'a> ser::SerializeTuple for &'a mut Serializer {
+impl ser::SerializeTuple for &mut Serializer {
     type Ok = ();
     type Error = Error;
     fn serialize_element<T: ?Sized + ser::Serialize>(&mut self, value: &T) -> Result<()> {
@@ -60,7 +60,7 @@ impl<'a> ser::SerializeTuple for &'a mut Serializer {
     }
 }
 
-impl<'a> ser::SerializeTupleStruct for &'a mut Serializer {
+impl ser::SerializeTupleStruct for &mut Serializer {
     type Ok = ();
     type Error = Error;
     fn serialize_field<T: ?Sized + ser::Serialize>(&mut self, value: &T) -> Result<()> {
@@ -71,7 +71,7 @@ impl<'a> ser::SerializeTupleStruct for &'a mut Serializer {
     }
 }
 
-impl<'a> ser::SerializeTupleVariant for &'a mut Serializer {
+impl ser::SerializeTupleVariant for &mut Serializer {
     type Ok = ();
     type Error = Error;
     fn serialize_field<T: ?Sized + ser::Serialize>(&mut self, value: &T) -> Result<()> {
@@ -92,7 +92,7 @@ pub struct SerializeMap<'a> {
 }
 
 impl<'a> SerializeMap<'a> {
-    pub fn new(ser: &'a mut Serializer, len: usize) -> SerializeMap<'_> {
+    pub fn new(ser: &'a mut Serializer, len: usize) -> SerializeMap<'a> {
         SerializeMap {
             ser,
             entries: Vec::with_capacity(len),
@@ -118,7 +118,7 @@ impl<'a> SerializeMap<'a> {
     }
 }
 
-impl<'a> ser::SerializeMap for SerializeMap<'a> {
+impl ser::SerializeMap for SerializeMap<'_> {
     type Ok = ();
     type Error = Error;
     fn serialize_key<T: ?Sized + ser::Serialize>(&mut self, key: &T) -> Result<()> {
@@ -170,7 +170,7 @@ impl<'a> ser::SerializeMap for SerializeMap<'a> {
     }
 }
 
-impl<'a> ser::SerializeStruct for SerializeMap<'a> {
+impl ser::SerializeStruct for SerializeMap<'_> {
     type Ok = ();
     type Error = Error;
     fn serialize_field<T: ?Sized + ser::Serialize>(
@@ -185,7 +185,7 @@ impl<'a> ser::SerializeStruct for SerializeMap<'a> {
     }
 }
 
-impl<'a> ser::SerializeStructVariant for SerializeMap<'a> {
+impl ser::SerializeStructVariant for SerializeMap<'_> {
     type Ok = ();
     type Error = Error;
     fn serialize_field<T: ?Sized + ser::Serialize>(

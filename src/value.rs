@@ -134,7 +134,7 @@ impl From<String> for Value {
     }
 }
 
-impl<'a> From<&'a str> for Value {
+impl From<&str> for Value {
     fn from(v: &str) -> Value {
         Value::Bytes(v.as_bytes().to_vec())
     }

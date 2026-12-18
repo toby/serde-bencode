@@ -24,7 +24,7 @@ fn unexpected<T>(unexp: de::Unexpected<'_>) -> Result<T> {
 // todo: This should be pub(crate).
 pub struct Serializer;
 
-impl<'a> ser::Serializer for &'a mut Serializer {
+impl ser::Serializer for &mut Serializer {
     type Ok = Vec<u8>;
     type Error = Error;
     type SerializeSeq = ser::Impossible<Vec<u8>, Error>;

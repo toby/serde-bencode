@@ -6,6 +6,7 @@ use serde_bytes::ByteBuf;
 use std::io::{self, Read};
 
 #[derive(Debug, Deserialize)]
+#[allow(dead_code)]
 struct Node(String, i64);
 
 #[derive(Debug, Deserialize)]
