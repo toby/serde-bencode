@@ -87,7 +87,12 @@ impl<'de, 'a, R: 'a + Read> de::VariantAccess<'de> for BencodeAccess<'a, R> {
 
     fn tuple_variant<V: de::Visitor<'de>>(self, len: usize, visitor: V) -> Result<V::Value> {
         let res = match self.de.parse()? {
-            ParseResult::List => visitor.visit_seq(BencodeAccess::new(&mut *self.de, Some(len)))?,
+            ParseResult::List => {
+                self.de.enter_nested()?;
+                let res = visitor.visit_seq(BencodeAccess::new(&mut *self.de, Some(len)));
+                self.de.leave_nested();
+                res?
+            }
             _ => return Err(Error::InvalidType("expected list".to_string())),
         };
         if ParseResult::End != self.de.parse()? {
@@ -150,18 +155,44 @@ impl ParseResult {
     }
 }
 
+/// The deepest nesting of lists, dictionaries and enums the deserializer accepts.
+///
+/// Deserialization recurses once per nesting level, so without a limit a small input such as
+/// `lllll...eeeee` overflows the stack and aborts the process. Deeper input returns an error.
+pub const MAX_DEPTH: usize = 128;
+
 /// A structure for deserializing bencode into Rust values.
 #[derive(Debug)]
 pub struct Deserializer<R: Read> {
     reader: R,
     next: Option<ParseResult>,
+    depth: usize,
 }
 
 #[allow(clippy::extra_unused_lifetimes)]
 impl<'de, R: Read> Deserializer<R> {
     /// Create a new deserializer.
     pub fn new(reader: R) -> Deserializer<R> {
-        Deserializer { reader, next: None }
+        Deserializer {
+            reader,
+            next: None,
+            depth: 0,
+        }
+    }
+
+    /// Records that a list, dictionary or enum was entered, failing past [`MAX_DEPTH`].
+    fn enter_nested(&mut self) -> Result<()> {
+        if self.depth >= MAX_DEPTH {
+            return Err(Error::Custom(format!(
+                "recursion limit exceeded: nesting deeper than {MAX_DEPTH} levels"
+            )));
+        }
+        self.depth += 1;
+        Ok(())
+    }
+
+    fn leave_nested(&mut self) {
+        self.depth -= 1;
     }
 
     fn parse_int(&mut self) -> Result<i64> {
@@ -259,8 +290,18 @@ impl<'de, R: Read> de::Deserializer<'de> for &mut Deserializer<R> {
         match self.parse()? {
             ParseResult::Int(i) => visitor.visit_i64(i),
             ParseResult::Bytes(s) => visitor.visit_bytes(s.as_ref()),
-            ParseResult::List => visitor.visit_seq(BencodeAccess::new(self, None)),
-            ParseResult::Map => visitor.visit_map(BencodeAccess::new(self, None)),
+            ParseResult::List => {
+                self.enter_nested()?;
+                let res = visitor.visit_seq(BencodeAccess::new(self, None));
+                self.leave_nested();
+                res
+            }
+            ParseResult::Map => {
+                self.enter_nested()?;
+                let res = visitor.visit_map(BencodeAccess::new(self, None));
+                self.leave_nested();
+                res
+            }
             ParseResult::End => Err(Error::EndOfStream),
         }
     }
@@ -294,7 +335,10 @@ impl<'de, R: Read> de::Deserializer<'de> for &mut Deserializer<R> {
     where
         V: de::Visitor<'de>,
     {
-        visitor.visit_enum(BencodeAccess::new(self, None))
+        self.enter_nested()?;
+        let res = visitor.visit_enum(BencodeAccess::new(&mut *self, None));
+        self.leave_nested();
+        res
     }
 
     // Do not delegate this to `deserialize_any` because we want to call `visit_str` instead of
@@ -337,7 +381,10 @@ impl<'de, R: Read> de::Deserializer<'de> for &mut Deserializer<R> {
             _ => Err(r.to_unexpected_error("list")),
         })?;
 
-        visitor.visit_seq(BencodeAccess::new(self, Some(size)))
+        self.enter_nested()?;
+        let res = visitor.visit_seq(BencodeAccess::new(&mut *self, Some(size)));
+        self.leave_nested();
+        res
     }
 }
 

@@ -846,3 +846,84 @@ mod torrent_file {
         }
     }
 }
+
+mod nesting_depth_limit {
+    use serde_bencode::de::from_bytes;
+    use serde_bencode::value::Value;
+    use serde_derive::Deserialize;
+
+    /// Runs `f` on a thread with the default 2 MiB stack of spawned threads, so a stack overflow
+    /// fails the test the same way it would crash a real program.
+    fn on_small_stack<F: FnOnce() + Send + 'static>(f: F) {
+        std::thread::Builder::new()
+            .stack_size(2 * 1024 * 1024)
+            .spawn(f)
+            .unwrap()
+            .join()
+            .unwrap();
+    }
+
+    fn nested(open: &str, inner: &str, depth: usize) -> Vec<u8> {
+        format!("{}{}{}", open.repeat(depth), inner, "e".repeat(depth)).into_bytes()
+    }
+
+    #[test]
+    fn deeply_nested_lists_return_an_error_instead_of_overflowing_the_stack() {
+        on_small_stack(|| {
+            let input = nested("l", "", 100_000);
+            assert!(from_bytes::<Value>(&input).is_err());
+        });
+    }
+
+    #[test]
+    fn deeply_nested_dicts_return_an_error_instead_of_overflowing_the_stack() {
+        on_small_stack(|| {
+            let input = nested("d1:a", "i0e", 100_000);
+            assert!(from_bytes::<Value>(&input).is_err());
+        });
+    }
+
+    #[test]
+    fn deeply_nested_input_ignored_by_a_struct_returns_an_error() {
+        #[derive(Deserialize, Debug)]
+        #[allow(dead_code)]
+        struct Foo {
+            a: i64,
+        }
+        on_small_stack(|| {
+            let mut input = b"d1:ai1e1:b".to_vec();
+            input.extend(nested("l", "", 100_000));
+            input.push(b'e');
+            assert!(from_bytes::<Foo>(&input).is_err());
+        });
+    }
+
+    #[test]
+    fn deeply_nested_recursive_enums_return_an_error() {
+        #[derive(Deserialize, Debug)]
+        #[allow(dead_code)]
+        enum Tree {
+            Leaf,
+            Node(Box<Tree>),
+        }
+        on_small_stack(|| {
+            let input = nested("d4:Node", "4:Leaf", 100_000);
+            assert!(from_bytes::<Tree>(&input).is_err());
+        });
+    }
+
+    #[test]
+    fn nesting_up_to_the_limit_is_accepted() {
+        on_small_stack(|| {
+            let input = nested("l", "", 128);
+            assert!(from_bytes::<Value>(&input).is_ok());
+        });
+    }
+
+    #[test]
+    fn nesting_past_the_limit_is_rejected() {
+        let input = nested("l", "", 129);
+        let err = from_bytes::<Value>(&input).unwrap_err();
+        assert!(err.to_string().contains("recursion limit"), "{}", err);
+    }
+}
