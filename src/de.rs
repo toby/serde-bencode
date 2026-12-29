@@ -308,7 +308,7 @@ impl<'de, R: Read> de::Deserializer<'de> for &mut Deserializer<R> {
 
     forward_to_deserialize_any! {
         bool char i8 i16 i32 i64 u8 u16 u32 u64 f32 f64 unit bytes byte_buf seq map unit_struct
-        tuple_struct ignored_any struct
+        ignored_any struct
     }
 
     #[inline]
@@ -384,7 +384,23 @@ impl<'de, R: Read> de::Deserializer<'de> for &mut Deserializer<R> {
         self.enter_nested()?;
         let res = visitor.visit_seq(BencodeAccess::new(&mut *self, Some(size)));
         self.leave_nested();
-        res
+        let res = res?;
+        if size == 0 && ParseResult::End != self.parse()? {
+            return Err(Error::InvalidType("expected `e`".to_string()));
+        }
+        Ok(res)
+    }
+
+    fn deserialize_tuple_struct<V>(
+        self,
+        _name: &'static str,
+        len: usize,
+        visitor: V,
+    ) -> Result<V::Value>
+    where
+        V: de::Visitor<'de>,
+    {
+        self.deserialize_tuple(len, visitor)
     }
 }
 

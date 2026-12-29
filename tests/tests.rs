@@ -332,8 +332,6 @@ fn deserialize_to_list_with_tuples_with_different_types() {
 
 #[test]
 fn deserialize_to_list_with_tuple_structs_with_different_types() {
-    // todo: deserializes only the first element
-
     #[derive(PartialEq, Debug, Deserialize)]
     struct Node(String, i64);
 
@@ -345,9 +343,18 @@ fn deserialize_to_list_with_tuple_structs_with_different_types() {
         r,
         vec![
             Node("188.163.121.224".to_string(), 56711),
-            //Node("162.250.131.26".to_string(), 13386)
+            Node("162.250.131.26".to_string(), 13386),
         ]
     );
+}
+
+#[test]
+fn deserialize_to_list_with_empty_tuple_structs() {
+    #[derive(PartialEq, Debug, Deserialize)]
+    struct Empty();
+
+    let r: Vec<Empty> = from_str("llelee").unwrap();
+    assert_eq!(r, vec![Empty(), Empty()]);
 }
 
 #[test]
@@ -675,16 +682,12 @@ mod torrent_file {
 
     #[test]
     fn deserialization() {
-        // todo: you cannot deserialize to the same struct used in serialization.
-        // It does not work with a tuple struct `struct Node(String, i64)`
-        // instead of a tuple `(String, i64)`.
-
         #[allow(dead_code)]
         #[derive(PartialEq, Debug, Serialize, Deserialize)]
         struct Torrent {
             info: Info,
             #[serde(default)]
-            nodes: Option<Vec<(String, i64)>>,
+            nodes: Option<Vec<Node>>,
         }
 
         #[allow(dead_code)]
@@ -722,8 +725,8 @@ mod torrent_file {
                     length: Some(8),
                 },
                 nodes: Some(vec![
-                    ("188.163.121.224".to_string(), 56711),
-                    ("162.250.131.26".to_string(), 13386),
+                    Node("188.163.121.224".to_string(), 56711),
+                    Node("162.250.131.26".to_string(), 13386),
                 ]),
             }
         );
