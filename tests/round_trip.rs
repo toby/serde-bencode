@@ -17,8 +17,9 @@
 //! Properties that fail on the current code are kept and marked `#[ignore]` with the smallest
 //! failing case found. Run them with `cargo test --test round_trip -- --ignored`.
 //!
-//! Bencode only has integers, byte strings, lists and dictionaries. Shapes with no faithful
-//! representation are left out of the strategies on purpose:
+//! Bencode only has integers, byte strings, lists and dictionaries. `bool` is the integer 0 or
+//! 1 and `char` is a UTF-8 string. Shapes with no faithful representation are left out of the
+//! strategies on purpose:
 //!
 //! - `f32`/`f64`: the serializer rejects them.
 //! - `None` and `()`: they serialize to nothing, so they only round-trip as struct fields
@@ -51,8 +52,8 @@ fn show(bencode: &[u8]) -> String {
     String::from_utf8_lossy(bencode).into_owned()
 }
 
-/// Serializes `value`, deserializes it back and compares.
-fn round_trip<T>(value: &T) -> Result<(), String>
+/// Serializes `value`, deserializes it back into the same type and compares.
+fn typed_round_trip<T>(value: &T) -> Result<(), String>
 where
     T: Serialize + DeserializeOwned + PartialEq + Debug,
 {
@@ -65,19 +66,6 @@ where
         return Err(format!(
             "`{}` deserialized as {decoded:?}, expected {value:?}",
             show(&bytes)
-        ));
-    }
-
-    // Whatever the serializer writes must be bencode that `Value` reads and writes back as is.
-    let generic: Value = serde_bencode::from_bytes(&bytes)
-        .map_err(|e| format!("cannot deserialize `{}` as a `Value`: {e}", show(&bytes)))?;
-    let encoded_again = serde_bencode::to_bytes(&generic)
-        .map_err(|e| format!("cannot serialize {generic:?}: {e}"))?;
-    if encoded_again != bytes {
-        return Err(format!(
-            "`{}` became `{}` after going through `Value`",
-            show(&bytes),
-            show(&encoded_again)
         ));
     }
 
@@ -96,6 +84,32 @@ where
                 "the string `{string}` deserialized as {decoded:?}, expected {value:?}"
             ));
         }
+    }
+
+    Ok(())
+}
+
+/// A typed round-trip, plus a round-trip of the encoding through the generic `Value`.
+fn round_trip<T>(value: &T) -> Result<(), String>
+where
+    T: Serialize + DeserializeOwned + PartialEq + Debug,
+{
+    typed_round_trip(value)?;
+
+    let bytes =
+        serde_bencode::to_bytes(value).map_err(|e| format!("cannot serialize {value:?}: {e}"))?;
+
+    // Whatever the serializer writes must be bencode that `Value` reads and writes back as is.
+    let generic: Value = serde_bencode::from_bytes(&bytes)
+        .map_err(|e| format!("cannot deserialize `{}` as a `Value`: {e}", show(&bytes)))?;
+    let encoded_again = serde_bencode::to_bytes(&generic)
+        .map_err(|e| format!("cannot serialize {generic:?}: {e}"))?;
+    if encoded_again != bytes {
+        return Err(format!(
+            "`{}` became `{}` after going through `Value`",
+            show(&bytes),
+            show(&encoded_again)
+        ));
     }
 
     Ok(())
@@ -489,7 +503,8 @@ fn untagged() -> impl Strategy<Value = Untagged> {
 
 // Round-trip properties
 
-// Integers. Bencode integers have no size limit, the deserializer reads them as `i64`.
+// Integers. The ranges stop at `i64::MAX`, which is what `Value::Int` can hold. Larger values
+// have their own property: `integers_above_i64_max_round_trip_into_unsigned_types`.
 round_trip_tests! {
     int_i8: any::<i8>();
     int_i16: any::<i16>();
@@ -499,30 +514,14 @@ round_trip_tests! {
     int_u8: any::<u8>();
     int_u16: any::<u16>();
     int_u32: any::<u32>();
-    int_u64_up_to_i64_max: 0..=i64::MAX.unsigned_abs();
-
-    // Minimal case: `9223372036854775808_u64` (`i64::MAX + 1`) serializes as
-    // `i9223372036854775808e` and fails to deserialize with "Can't parse `9223372036854775808`
-    // as integer". `ser.rs` writes the full `u64` range, `de.rs` only parses `i64`.
-    int_u64: any::<u64>(),
-        ignore = "u64 values above i64::MAX are serialized but cannot be deserialized";
-    int_usize: any::<usize>(),
-        ignore = "usize values above i64::MAX are serialized but cannot be deserialized";
+    int_u64: 0..=i64::MAX.unsigned_abs();
+    int_usize: 0..=isize::MAX.unsigned_abs();
 }
 
-// Scalars the serializer accepts but the deserializer cannot read back.
+// Scalars bencode does not have: `bool` is the integer 0 or 1, `char` is a UTF-8 string.
 round_trip_tests! {
-    // Minimal case: `false` serializes as `i0e` and fails to deserialize with "Invalid Type:
-    // integer `0` (expected: `a boolean`)". `deserialize_bool` is forwarded to
-    // `deserialize_any`, which calls `visit_i64`.
-    boolean: any::<bool>(),
-        ignore = "bool is serialized as an integer but cannot be deserialized";
-
-    // Minimal case: `'a'` serializes as `1:a` and fails to deserialize with "Invalid Type: byte
-    // array (expected: `a character`)". `deserialize_char` is forwarded to `deserialize_any`,
-    // which calls `visit_bytes` and not `visit_str`.
-    character: any::<char>(),
-        ignore = "char is serialized as a byte string but cannot be deserialized";
+    boolean: any::<bool>();
+    character: any::<char>();
 }
 
 // Strings, byte strings and lists.
@@ -610,6 +609,7 @@ round_trip_tests! {
     map_btree: btree_map(any::<String>(), any::<i64>(), 0..4);
     map_hash: hash_map(any::<String>(), vec(any::<String>(), 0..4), 0..4);
     map_with_bytes_keys: btree_map(bytes(), any::<i64>(), 0..4);
+    map_with_char_keys: btree_map(any::<char>(), any::<i64>(), 0..4);
     map_of_structs: btree_map(any::<String>(), inner(), 0..4);
     map_of_maps: btree_map(any::<String>(), btree_map(any::<String>(), any::<i64>(), 0..4), 0..4);
     map_of_enums: btree_map(any::<String>(), mixed(), 0..4);
@@ -680,4 +680,61 @@ proptest! {
 
         expect_two(&items, &serde_bencode::from_bytes::<Two>(&bytes)).map_err(TestCaseError::fail)?;
     }
+
+    /// Bencode integers have no size limit. Unsigned types read values above `i64::MAX`, `i64`
+    /// and `Value` (which holds an `i64`) return an error instead of a wrapped number.
+    #[test]
+    fn integers_above_i64_max_round_trip_into_unsigned_types(
+        a in (i64::MAX.unsigned_abs() + 1)..=u64::MAX,
+        b in any::<u64>(),
+    ) {
+        let checks = [
+            typed_round_trip(&a),
+            typed_round_trip(&vec![a, b]),
+            typed_round_trip(&(a, b)),
+            typed_round_trip(&Fields { first: a, last: 1 }),
+            typed_round_trip(&BTreeMap::from([("a".to_string(), a), ("b".to_string(), b)])),
+            typed_round_trip(&vec![Variants::Newtype(a), Variants::Tuple(b, 1)]),
+            typed_round_trip(&Untagged64::Unsigned(a)),
+        ];
+        for check in checks {
+            check.map_err(TestCaseError::fail)?;
+        }
+
+        let bytes = serde_bencode::to_bytes(&a).unwrap();
+        prop_assert!(serde_bencode::from_bytes::<i64>(&bytes).is_err());
+        prop_assert!(serde_bencode::from_bytes::<Value>(&bytes).is_err());
+    }
+
+    /// Only the integers 0 and 1 are booleans.
+    #[test]
+    fn booleans_reject_other_integers(n in any::<i64>()) {
+        let bytes = serde_bencode::to_bytes(&n).unwrap();
+
+        match serde_bencode::from_bytes::<bool>(&bytes) {
+            Ok(decoded) => prop_assert_eq!(i64::from(decoded), n),
+            Err(_) => prop_assert!(n != 0 && n != 1),
+        }
+    }
+
+    /// Only strings with exactly one character are characters.
+    #[test]
+    fn characters_reject_other_strings(s in "\\PC{0,3}") {
+        let bytes = serde_bencode::to_bytes(&s).unwrap();
+
+        let mut chars = s.chars();
+        let expected = match (chars.next(), chars.next()) {
+            (Some(c), None) => Some(c),
+            _ => None,
+        };
+        prop_assert_eq!(serde_bencode::from_bytes::<char>(&bytes).ok(), expected);
+    }
+}
+
+/// Untagged enums are deserialized through `deserialize_any`.
+#[derive(Serialize, Deserialize, PartialEq, Eq, Debug)]
+#[serde(untagged)]
+enum Untagged64 {
+    Unsigned(u64),
+    Text(String),
 }

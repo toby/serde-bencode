@@ -134,6 +134,8 @@ impl<'de, 'a, R: 'a + Read> de::EnumAccess<'de> for BencodeAccess<'a, R> {
 #[derive(Debug, Eq, PartialEq)]
 enum ParseResult {
     Int(i64),
+    /// An integer above `i64::MAX`.
+    UInt(u64),
     Bytes(Vec<u8>),
     /// list start
     List,
@@ -147,6 +149,7 @@ impl ParseResult {
     fn to_unexpected_error(&self, expected: &str) -> Error {
         match self {
             Self::Int(i) => Error::invalid_type(Unexpected::Signed(*i), &expected),
+            Self::UInt(u) => Error::invalid_type(Unexpected::Unsigned(*u), &expected),
             Self::Bytes(bytes) => Error::invalid_type(Unexpected::Bytes(bytes), &expected),
             Self::List => Error::invalid_type(Unexpected::Seq, &expected),
             Self::Map => Error::invalid_type(Unexpected::Map, &expected),
@@ -195,7 +198,9 @@ impl<'de, R: Read> Deserializer<R> {
         self.depth -= 1;
     }
 
-    fn parse_int(&mut self) -> Result<i64> {
+    /// Bencode integers have no size limit. Values that do not fit in an `i64` are parsed as
+    /// `u64`, anything outside both ranges is an error.
+    fn parse_int(&mut self) -> Result<ParseResult> {
         let mut buf = [0; 1];
         let mut result = Vec::new();
         loop {
@@ -207,10 +212,12 @@ impl<'de, R: Read> Deserializer<R> {
                     let len_str = String::from_utf8(result).map_err(|_| {
                         Error::InvalidValue("Non UTF-8 integer encoding".to_string())
                     })?;
-                    let len_int = len_str.parse().map_err(|_| {
+                    if let Ok(int) = len_str.parse() {
+                        return Ok(ParseResult::Int(int));
+                    }
+                    return len_str.parse().map(ParseResult::UInt).map_err(|_| {
                         Error::InvalidValue(format!("Can't parse `{len_str}` as integer"))
-                    })?;
-                    return Ok(len_int);
+                    });
                 }
                 n => result.push(n),
             }
@@ -269,7 +276,7 @@ impl<'de, R: Read> Deserializer<R> {
             return Err(Error::EndOfStream);
         }
         match buf[0] {
-            b'i' => Ok(ParseResult::Int(self.parse_int()?)),
+            b'i' => self.parse_int(),
             n @ b'0'..=b'9' => Ok(ParseResult::Bytes(self.parse_bytes(n)?)),
             b'l' => Ok(ParseResult::List),
             b'd' => Ok(ParseResult::Map),
@@ -289,6 +296,7 @@ impl<'de, R: Read> de::Deserializer<'de> for &mut Deserializer<R> {
     fn deserialize_any<V: de::Visitor<'de>>(self, visitor: V) -> Result<V::Value> {
         match self.parse()? {
             ParseResult::Int(i) => visitor.visit_i64(i),
+            ParseResult::UInt(u) => visitor.visit_u64(u),
             ParseResult::Bytes(s) => visitor.visit_bytes(s.as_ref()),
             ParseResult::List => {
                 self.enter_nested()?;
@@ -307,8 +315,27 @@ impl<'de, R: Read> de::Deserializer<'de> for &mut Deserializer<R> {
     }
 
     forward_to_deserialize_any! {
-        bool char i8 i16 i32 i64 u8 u16 u32 u64 f32 f64 unit bytes byte_buf seq map unit_struct
+        i8 i16 i32 i64 u8 u16 u32 u64 f32 f64 unit bytes byte_buf seq map unit_struct
         tuple_struct ignored_any struct
+    }
+
+    // Bencode has no boolean type. The serializer writes `i1e` and `i0e`, the usual convention,
+    // so those are the only integers accepted here.
+    fn deserialize_bool<V: de::Visitor<'de>>(self, visitor: V) -> Result<V::Value> {
+        let expected = "a boolean encoded as the integer 0 or 1";
+        match self.parse()? {
+            ParseResult::Int(0) => visitor.visit_bool(false),
+            ParseResult::Int(1) => visitor.visit_bool(true),
+            ParseResult::Int(i) => Err(Error::invalid_value(Unexpected::Signed(i), &expected)),
+            ParseResult::UInt(u) => Err(Error::invalid_value(Unexpected::Unsigned(u), &expected)),
+            r => Err(r.to_unexpected_error(expected)),
+        }
+    }
+
+    // Bencode has no character type. The serializer writes a `char` as its UTF-8 string, and the
+    // `char` visitor only accepts `visit_str` with a single character, not `visit_bytes`.
+    fn deserialize_char<V: de::Visitor<'de>>(self, visitor: V) -> Result<V::Value> {
+        self.deserialize_str(visitor)
     }
 
     #[inline]

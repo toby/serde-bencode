@@ -118,6 +118,60 @@ fn serialize_uncode_char() {
 }
 
 #[test]
+fn value_rejects_unsigned_integers_above_i64_max_from_other_deserializers() {
+    use serde::de::value::{Error, U64Deserializer};
+    use serde::Deserialize;
+
+    let fits = Value::deserialize(U64Deserializer::<Error>::new(42));
+    assert_eq!(fits, Ok(Value::Int(42)));
+
+    // It used to wrap around to `Value::Int(-1)`.
+    let too_big = Value::deserialize(U64Deserializer::<Error>::new(u64::MAX));
+    assert!(too_big.is_err());
+}
+
+#[test]
+fn deserialize_bool() {
+    assert!(!from_str::<bool>("i0e").unwrap());
+    assert!(from_str::<bool>("i1e").unwrap());
+    assert!(from_str::<bool>("i2e").is_err());
+    assert!(from_str::<bool>("i-1e").is_err());
+    assert!(from_str::<bool>("1:1").is_err());
+}
+
+#[test]
+fn deserialize_char() {
+    assert_eq!(from_str::<char>("1:a").unwrap(), 'a');
+    assert_eq!(from_str::<char>("4:\u{01F9D0}").unwrap(), '\u{1F9D0}');
+    assert!(from_str::<char>("0:").is_err());
+    assert!(from_str::<char>("2:ab").is_err());
+    assert!(from_str::<char>("i1e").is_err());
+}
+
+#[test]
+fn ser_de_u64_above_i64_max() {
+    // cspell:disable-next-line
+    let encoded = "i18446744073709551615e";
+
+    assert_eq!(to_string(&u64::MAX).unwrap(), encoded);
+    assert_eq!(from_str::<u64>(encoded).unwrap(), u64::MAX);
+    assert!(from_str::<i64>(encoded).is_err());
+    assert!(from_str::<Value>(encoded).is_err());
+    // cspell:disable-next-line
+    assert!(from_str::<u64>("i18446744073709551616e").is_err());
+}
+
+#[test]
+fn ser_de_map_with_non_ascii_char_keys() {
+    let map: HashMap<char, i64> = vec![('\u{e9}', 1)].into_iter().collect();
+
+    let encoded = to_string(&map).unwrap();
+
+    assert_eq!(encoded, "d2:\u{e9}i1ee");
+    assert_eq!(from_str::<HashMap<char, i64>>(&encoded).unwrap(), map);
+}
+
+#[test]
 fn serialize_bool() {
     assert_eq!(to_string(&false).unwrap(), "i0e");
     assert_eq!(to_string(&true).unwrap(), "i1e");
