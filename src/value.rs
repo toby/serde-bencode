@@ -4,6 +4,7 @@ use serde::de;
 use serde::ser::{self, SerializeMap, SerializeSeq};
 use serde_bytes::{ByteBuf, Bytes};
 use std::collections::HashMap;
+use std::convert::TryFrom;
 use std::fmt;
 
 /// All possible values which may be serialized in bencode.
@@ -63,10 +64,18 @@ impl<'de> de::Visitor<'de> for ValueVisitor {
         Ok(Value::Int(value))
     }
 
-    #[allow(clippy::cast_possible_wrap)]
+    // `Value::Int` holds an `i64`. Larger integers are rejected instead of wrapping around.
     #[inline]
-    fn visit_u64<E>(self, value: u64) -> Result<Value, E> {
-        Ok(Value::Int(value as i64))
+    fn visit_u64<E>(self, value: u64) -> Result<Value, E>
+    where
+        E: de::Error,
+    {
+        i64::try_from(value).map(Value::Int).map_err(|_| {
+            E::invalid_value(
+                de::Unexpected::Unsigned(value),
+                &"an integer that fits in an i64",
+            )
+        })
     }
 
     #[inline]

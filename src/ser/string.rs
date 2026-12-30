@@ -69,7 +69,8 @@ impl ser::Serializer for &mut Serializer {
         unexpected(de::Unexpected::Float(value))
     }
     fn serialize_char(self, value: char) -> Result<Vec<u8>> {
-        self.serialize_bytes(&[value as u8])
+        let mut buffer = [0; 4];
+        self.serialize_bytes(value.encode_utf8(&mut buffer).as_bytes())
     }
     fn serialize_str(self, value: &str) -> Result<Vec<u8>> {
         self.serialize_bytes(value.as_bytes())
