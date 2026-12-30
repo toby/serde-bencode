@@ -8,6 +8,7 @@
         "lcov",
         "libfuzzer",
         "newtype",
+        "proptest",
         "rustflags",
         "Serde",
         "Walke"
